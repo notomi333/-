@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>AI家賃シミュレーター</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body {
+    font-family: 'Noto Sans JP', sans-serif;
+    background: #f6f7fb;
+    color: #333;
+    margin: 0; padding: 0;
+  }
+  header {
+    background: #4a90e2; color: #fff;
+    padding: 20px; text-align: center;
+    font-size: 1.4em;
+  }
+  main {
+    max-width: 600px; margin: 30px auto;
+    background: white; border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    padding: 25px;
+  }
+  label { display: block; margin-top: 12px; }
+  input, select {
+    width: 100%; padding: 8px;
+    margin-top: 4px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+  }
+  button {
+    margin-top: 20px;
+    width: 100%;
+    padding: 12px;
+    background: #4a90e2; color: white;
+    font-size: 1.1em; border: none;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  button:hover { background: #357ac8; }
+  #result {
+    margin-top: 25px;
+    text-align: center;
+    font-size: 1.2em;
+  }
+  #comment { margin-top: 15px; color: #555; }
+  canvas { margin-top: 20px; }
+</style>
+</head>
+<body>
+
+<header>🏠 AI家賃シミュレーター</header>
+<main>
+  <label>住所</label>
+  <input id="address" placeholder="例：東京都渋谷区代々木">
+
+  <label>間取り</label>
+  <select id="layout">
+    <option>1R</option><option>1K</option><option>1LDK</option>
+    <option>2LDK</option><option>3LDK</option>
+  </select>
+
+  <label>面積（㎡）</label>
+  <input id="area" type="number" placeholder="例：25">
+
+  <label>築年数（年）</label>
+  <input id="age" type="number" placeholder="例：5">
+
+  <label>駅徒歩（分）</label>
+  <input id="walk" type="number" placeholder="例：8">
+
+  <button onclick="estimateRent()">家賃を計算</button>
+
+  <div id="result"></div>
+  <div id="comment"></div>
+  <canvas id="chart" width="400" height="200"></canvas>
+</main>
+
+<script>
+async function estimateRent() {
+  const address = document.getElementById("address").value;
+  const layout = document.getElementById("layout").value;
+  const area = document.getElementById("area").value;
+  const age = document.getElementById("age").value;
+  const walk = document.getElementById("walk").value;
+  const apiKey = "YOUR_OPENAI_API_KEY_HERE"; // ←ここにAPIキーを貼る
+
+  document.getElementById("result").textContent = "計算中…";
+  document.getElementById("comment").textContent = "";
+
+  const prompt = `
+あなたは不動産の家賃相場アナリストです。
+次の条件の物件の家賃相場を日本円で推定し、以下の形式で回答してください。
+
+住所: ${address}
+間取り: ${layout}
+面積: ${area}㎡
+築年数: ${age}年
+駅距離: 徒歩${walk}分
+
+出力フォーマット:
+- 相場下限（円）
+- 相場上限（円）
+- コメント（短く）
+`;
+
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + apiKey,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.4
+    })
+  });
+
+  const data = await res.json();
+  const text = data.choices[0].message.content;
+  const numbers = text.match(/\d{4,6}/g);
+  const comment = text.split('\n').slice(-1)[0];
+
+  if (numbers && numbers.length >= 2) {
+    const low = Number(numbers[0]);
+    const high = Number(numbers[1]);
+    const avg = Math.round((low + high) / 2);
+    document.getElementById("result").innerHTML =
+      `🏡 想定家賃相場：<b>¥${avg.toLocaleString()}</b> / 月<br>
+      （範囲：¥${low.toLocaleString()}〜¥${high.toLocaleString()}）`;
+    document.getElementById("comment").textContent = "💬 " + comment;
+
+    // グラフ表示
+    const ctx = document.getElementById("chart").getContext("2d");
+    if (window.myChart) window.myChart.destroy();
+    window.myChart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: ['相場下限', '中央値', '相場上限'],
+        datasets: [{
+          label: '家賃（円）',
+          data: [low, avg, high],
+          backgroundColor: ['#8ecae6', '#219ebc', '#023047']
+        }]
+      },
+      options: { scales: { y: { beginAtZero: true } } }
+    });
+  } else {
+    document.getElementById("result").textContent = "家賃を取得できませんでした。";
+  }
+}
+</script>
+</body>
+</html>
